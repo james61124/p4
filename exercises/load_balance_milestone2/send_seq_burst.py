@@ -31,7 +31,6 @@ def main():
     gap_pkt = (1.0/args.pps) if args.pps and args.pps > 0 else 0.0
     gap_flowlet = max(0.0, args.gap_ms/1000.0)
 
-    # 每個 flow 的序號
     next_seq = defaultdict(int)
 
     def pick_proto():
@@ -39,7 +38,6 @@ def main():
         if args.proto == "udp": return UDP
         return TCP if random.random() < 0.5 else UDP
 
-    # 準備 flow 五元組
     flows = []
     for f in range(args.flows):
         sport = args.sport_base + f
@@ -65,7 +63,7 @@ def main():
                 total_bytes += len(bytes(pkt))
                 if gap_pkt > 0: time.sleep(gap_pkt)
             if b != args.bursts - 1 and gap_flowlet > 0:
-                time.sleep(gap_flowlet)  # ★ 製造 flowlet 間隔（Note 6）
+                time.sleep(gap_flowlet)
 
     print(f"[sender] done. total_pkts={total_pkts}, total_bytes(L2)={total_bytes}")
 

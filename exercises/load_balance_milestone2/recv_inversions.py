@@ -47,7 +47,6 @@ def main():
         nonlocal total_pkts
         k = key_of(pkt)
         if not k: return
-        # 讀 payload 前 4 bytes 當序號
         if not pkt.haslayer(Raw): return
         raw = bytes(pkt[Raw].load)
         if len(raw) < 4: return
@@ -64,7 +63,6 @@ def main():
         n = len(seqs)
         if n < args.min_pkts: continue
         inv = count_inversions(seqs)
-        # 也計算比較直觀的「到達時序低於 max_so_far 的包數」
         ooo = 0
         m = -1
         for s in seqs:
@@ -74,10 +72,8 @@ def main():
         ooo_rate = ooo / n
         rows.append((k, n, inv, inv_norm, ooo, ooo_rate))
 
-    # 排序：依 inversions 多到少
     rows.sort(key=lambda r: r[2], reverse=True)
 
-    # 輸出 CSV
     csv_path = f"{args.out_prefix}_inversions.csv"
     with open(csv_path, "w") as f:
         f.write("src,dst,proto,sport,dport,packets,inversions,inv_norm,ooo_packets,ooo_rate\n")
@@ -85,7 +81,6 @@ def main():
             f.write(f"{src},{dst},{proto},{sport},{dport},{n},{inv},{inv_norm:.6f},{ooo},{ooo_rate:.6f}\n")
     print("[WRITE]", csv_path)
 
-    # 簡易 SVG 表（免 matplotlib）
     svg_path = f"{args.out_prefix}_inversions_table.svg"
     def svg_table(rows):
         head = ["Flow (src:sp → dst:dp)", "pkts", "inversions", "inv_norm", "ooo_pkts", "ooo_rate"]

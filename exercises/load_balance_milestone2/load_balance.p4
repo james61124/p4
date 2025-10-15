@@ -63,10 +63,10 @@ struct headers {
     query_t    query;
 }
 
-register<bit<64>>(256) bytes_per_port; // 以 egress_port 為索引
-const bit<32> FLOWLET_TBL_SIZE = 16384;  // 16K buckets
-register<bit<48>>(FLOWLET_TBL_SIZE) fl_last_ts;   // 上次看到該 flow 的時間
-register<bit<16>>(FLOWLET_TBL_SIZE) fl_last_sel;  // 上一個 flowlet 選到的成員(0..count-1)
+register<bit<64>>(256) bytes_per_port;
+const bit<32> FLOWLET_TBL_SIZE = 16384;
+register<bit<48>>(FLOWLET_TBL_SIZE) fl_last_ts;
+register<bit<16>>(FLOWLET_TBL_SIZE) fl_last_sel;
 
 /*************************************************************************
 *********************** P A R S E R  ***********************************
@@ -132,7 +132,6 @@ control MyIngress(inout headers hdr,
         bytes_per_port.read(cur, (bit<32>)hdr.query.port_id);
         hdr.query.value = cur;
 
-        // 原路回送（MAC 對調，走 ingress_port）
         bit<48> tmp = hdr.ethernet.srcAddr;
         hdr.ethernet.srcAddr = hdr.ethernet.dstAddr;
         hdr.ethernet.dstAddr = tmp;
@@ -152,23 +151,20 @@ control MyIngress(inout headers hdr,
         bit<32> h;
         bit<16> sport = hdr.tcp.isValid() ? hdr.tcp.srcPort : 16w0;
         bit<16> dport = hdr.tcp.isValid() ? hdr.tcp.dstPort : 16w0;
-        bit<32> seed  = 32w0;  // ← 關鍵：給有寬度的 0
+        bit<32> seed  = 32w0;
 
-        // 建議用 crc32，並加上 ingress_port 當鹽避免偏態
         hash(h, HashAlgorithm.crc32, seed,
             { hdr.ipv4.srcAddr, hdr.ipv4.dstAddr,
             hdr.ipv4.protocol, sport, dport,
             standard_metadata.ingress_port },
             ecmp_count);
 
-        // v1model 的 hash 回傳值已在 [0, ecmp_count-1]，加上 base 即可
         meta.ecmp_select = (bit<14>)(ecmp_base + (bit<16>)h);
     }
     action set_ecmp_select_pp(bit<16> ecmp_base, bit<32> ecmp_count) {
         bit<32> h;
         bit<32> seed = 32w0;
-        // 取低位時間戳 + 封包長度 + ingress_port 做雜湊
-        // （v1model 有 standard_metadata.ingress_global_timestamp）
+
         bit<48> ts = standard_metadata.ingress_global_timestamp;
         hash(h, HashAlgorithm.crc32, seed,
              { ts[15:0], standard_metadata.packet_length, standard_metadata.ingress_port },
@@ -176,7 +172,6 @@ control MyIngress(inout headers hdr,
         meta.ecmp_select = (bit<14>)(ecmp_base + (bit<16>)h);
     }
     action set_ecmp_select_fl(bit<16> ecmp_base, bit<32> ecmp_count, bit<32> gap_ticks) {
-        // 1 取 index：五元組 + ingress_port
         bit<32> idx;
         bit<16> sport = hdr.tcp.isValid() ? hdr.tcp.srcPort : 16w0;
         bit<16> dport = hdr.tcp.isValid() ? hdr.tcp.dstPort : 16w0;
@@ -185,7 +180,6 @@ control MyIngress(inout headers hdr,
             sport, dport, standard_metadata.ingress_port },
             FLOWLET_TBL_SIZE); // idx in [0, N-1]
 
-        // 2 讀狀態
         bit<48> now = standard_metadata.ingress_global_timestamp;
         bit<48> last_ts;
         fl_last_ts.read(last_ts, idx);
@@ -193,22 +187,17 @@ control MyIngress(inout headers hdr,
         bit<16> sel_old;
         fl_last_sel.read(sel_old, idx);
 
-        // 3 判斷是否為新 flowlet
         bit<1> newlet = 0;
         if (now > last_ts) {
-            // 注意：gap_ticks 的單位取決於 bmv2 的 timestamp 單位（通常 ns）。
-            // 建議先用實驗校準：例如 10ms ≈ 10,000,000 (ns)
             if ( (bit<32>)(now - last_ts) > gap_ticks ) {
                 newlet = 1;
             }
         } else {
-            // timestamp wrap 或初始狀態，視為新 flowlet
             newlet = 1;
         }
 
         bit<16> member;
         if (newlet == 1) {
-            // 4 新 flowlet：重新選路（加入 now 低位攪拌）
             bit<32> h2;
             hash(h2, HashAlgorithm.crc32, 32w0,
                 { hdr.ipv4.srcAddr, hdr.ipv4.dstAddr, hdr.ipv4.protocol,
@@ -220,7 +209,6 @@ control MyIngress(inout headers hdr,
             member = sel_old;
         }
 
-        // 5 更新 last_ts，設定 meta.ecmp_select
         fl_last_ts.write(idx, now);
         meta.ecmp_select = (bit<14>)(ecmp_base + member);
     }
@@ -266,7 +254,6 @@ control MyIngress(inout headers hdr,
             return;
         }
 
-        // IPv4 正常封包：只有 TTL > 0 才走表
         if (hdr.ipv4.isValid() && hdr.ipv4.ttl > 0) {
             ecmp_group.apply();
             ecmp_nhop.apply();

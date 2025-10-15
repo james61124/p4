@@ -1,8 +1,4 @@
 #!/usr/bin/env python3
-# m2_task1_suite.py — M2 Task1 one-click suite with "Elephant (single flow) vs Mice (many flows)"
-# - Runs multiple conditions, each repeated N times
-# - Parses run_experiment.py output and aggregates
-# - Auto-outputs table + chart (PNG if matplotlib is present; otherwise SVG)
 
 import argparse, subprocess, sys, re, statistics, json
 from datetime import datetime
@@ -77,53 +73,6 @@ def plot_table_svg(rows, out_path):
     _save_svg("\n".join(svg), out_path)
     print("[WRITE]", out_path)
 
-# def plot_bar_svg(items, out_path, title="M2 Task1 — Upper/Lower byte split (per-flow ECMP)"):
-#     n = len(items)
-#     bar_w = 64
-#     gap = 44
-#     margin = 44
-#     H = 280
-#     title_h = 30
-#     W = margin*2 + n*bar_w + (n-1)*gap
-
-#     svg = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H+title_h+margin}">']
-#     svg.append(f'<rect x="0" y="0" width="{W}" height="{H+title_h+margin}" fill="white"/>')
-#     svg.append(f'<text x="{W/2:.1f}" y="22" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#222">{title}</text>')
-
-#     # grid
-#     for p in range(0, 101, 10):
-#         y = title_h + (100 - p) * (H/100.0)
-#         svg.append(f'<line x1="{margin}" y1="{y}" x2="{W-margin}" y2="{y}" stroke="#eee"/>')
-#         svg.append(f'<text x="{margin-8}" y="{y+4}" text-anchor="end" font-family="sans-serif" font-size="10" fill="#666">{p}%</text>')
-
-#     for i, it in enumerate(items):
-#         upper = max(0.0, min(100.0, it["upper_avg"]))
-#         lower = max(0.0, min(100.0, it["lower_avg"]))
-#         x = margin + i*(bar_w+gap)
-#         # lower (bottom)
-#         h_lower = lower * (H/100.0)
-#         y_lower = title_h + H - h_lower
-#         svg.append(f'<rect x="{x}" y="{y_lower}" width="{bar_w}" height="{h_lower}" fill="#4da6ff"/>')
-#         # upper (top)
-#         h_upper = upper * (H/100.0)
-#         y_upper = y_lower - h_upper
-#         svg.append(f'<rect x="{x}" y="{y_upper}" width="{bar_w}" height="{h_upper}" fill="#7bd389"/>')
-#         # labels
-#         label = it["label"]
-#         svg.append(f'<text x="{x+bar_w/2}" y="{title_h+H+14}" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#333">{label}</text>')
-#         svg.append(f'<text x="{x+bar_w/2}" y="{y_upper-6}" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#333">{upper:.1f}/{lower:.1f}</text>')
-
-#     # legend
-#     lx = W - margin - 180; ly = title_h + 8
-#     svg.append(f'<rect x="{lx}" y="{ly}" width="12" height="12" fill="#7bd389"/><text x="{lx+18}" y="{ly+10}" font-family="sans-serif" font-size="11" fill="#333">Upper %</text>')
-#     svg.append(f'<rect x="{lx}" y="{ly+18}" width="12" height="12" fill="#4da6ff"/><text x="{lx+18}" y="{ly+28}" font-family="sans-serif" font-size="11" fill="#333">Lower %</text>')
-
-#     svg.append('</svg>')
-#     if not out_path.endswith(".svg"):
-#         out_path = out_path.rsplit(".", 1)[0] + ".svg"
-#     _save_svg("\n".join(svg), out_path)
-#     print("[WRITE]", out_path)
-
 def plot_outputs(rows, items, out_prefix):
     # Try matplotlib
     try:
@@ -164,9 +113,7 @@ def plot_outputs(rows, items, out_prefix):
     except Exception as _:
         # Fallback SVG
         tab_path = f"{out_prefix}_summary_table.svg"
-        # bar_path = f"{out_prefix}_bar_percent.svg"
         plot_table_svg(rows, tab_path)
-        # plot_bar_svg(items, bar_path)
 
 # ---------- main suite ----------
 def main():
@@ -181,7 +128,6 @@ def main():
     ap.add_argument("--repeats", type=int, default=3, help="trials per condition")
     args = ap.parse_args()
 
-    # 共通參數（在 h1 跑 -> --no-cli；per-flow 模式請先在主機切好）
     base = [
         "--mode", args.mode, "--no-cli",
         "--dst-ip", args.dst_ip,
@@ -191,11 +137,6 @@ def main():
         "--pps","0","--proto","tcp"
     ]
 
-    # ---- 試驗清單（已加入 Elephant-1flow 與 Mice-manyflows）----
-    # A: many equal-size flows（baseline：大量 flows）
-    # B: few flows（較少 flows，觀察波動）
-    # C1: elephant-1flow（單一大象流：固定 5-tuple，payload 大）
-    # C2: mice-manyflows（很多小流：大量 5-tuple，payload 小）
     suite = [
         {"scenario":"A-many-equal",   "payload":256,  "count":2000, "rand_dport":True,  "single_flow":False},
         {"scenario":"B-few",          "payload":256,  "count":400,  "rand_dport":False, "single_flow":False},
@@ -211,7 +152,6 @@ def main():
             if cond["rand_dport"]:
                 common += ["--rand-dport"]
             if cond["single_flow"]:
-                # 單一大象流：固定 5-tuple（不亂 sport）
                 common += ["--no-rand-sport"]
 
             res = run_once(args.run_exp, common)
@@ -231,7 +171,6 @@ def main():
         cond["upper_avg"], cond["upper_sd"] = mean_std(upper_pct_runs)
         cond["lower_avg"], cond["lower_sd"] = mean_std(lower_pct_runs)
 
-    # --- 輸出 CSV / JSON ---
     csv_path = f"{args.out_prefix}.csv"
     with open(csv_path, "w") as f:
         f.write("scenario,payload,count,repeat,total_sent,upper,lower,upper_pct,lower_pct\n")
@@ -248,14 +187,13 @@ def main():
         json.dump({"meta":meta, "results":results}, f, indent=2)
     print("[WRITE]", json_path)
 
-    # --- 表格與圖（自動偵測 matplotlib；無則輸出 SVG） ---
     rows = []
     items = []
     order = ["A-many-equal","B-few","C1-elephant-1f","C2-mice-manyf"]
     for cond in suite:
-        if cond["scenario"] not in order:  # 保守
+        if cond["scenario"] not in order:
             order.append(cond["scenario"])
-    # 依 order 統一順序
+
     for name in order:
         c = next(x for x in suite if x["scenario"] == name)
         rows.append([

@@ -17,7 +17,7 @@ def get_if():
 def handle_pkt(pkt):
     global count
     count += 1
-    # pkt.show2()   # 如需詳解可打開
+    # pkt.show2()
     if count % 20 == 0:
         print(f"received {count} TCP packets")
 
